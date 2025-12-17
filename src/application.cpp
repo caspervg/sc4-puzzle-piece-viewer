@@ -10,12 +10,13 @@
 
 namespace viewer {
     namespace {
-        const std::filesystem::path kDefaultPluginsDir = R"(C:\Users\caspe\Documents\SimCity 4Real\Plugins)";
+        const std::filesystem::path kDefaultGameDir = R"(C:\Program Files (x86)\SimCity 4 Deluxe Edition)";
+        const std::filesystem::path kDefaultUserPluginsDir = R"(C:\Users\caspe\Documents\SimCity 4Real\Plugins)";
     }
 
     PuzzlePieceApplication::PuzzlePieceApplication(rlge::Runtime& r)
         : runtime_(r)
-          , pluginScanner_(kDefaultPluginsDir) {
+        , pluginScanner_(kDefaultGameDir, kDefaultUserPluginsDir) {
         subscribeToEvents_();
     }
 
@@ -61,6 +62,7 @@ namespace viewer {
             loadingCompleteSubscription_ = 0;
         }
     }
+
     void PuzzlePieceApplication::handleLoadingComplete_(const LoadingComplete& evt) {
         std::println("Loading complete: {} (E: {}) (F: {})", evt.numEntries, evt.numErrors, evt.numFiles);
         dumpIndexToFile_();

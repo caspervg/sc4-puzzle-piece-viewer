@@ -176,21 +176,32 @@ namespace viewer {
 
     class ModelEntity : public rlge::Entity {
     public:
-        ModelEntity(rlge::Scene& s, std::shared_ptr<LoadedModel> model, const Vector3 pos, const Color tint)
+        ModelEntity(rlge::Scene& s, std::shared_ptr<LoadedModel> model, const Vector3 pos, const Color overlay,
+                    float tileSize)
             : Entity(s)
               , model_(std::move(model))
               , pos_(pos)
-              , tint_(tint) {}
+              , overlayColor_(overlay)
+              , tileSize_(tileSize) {}
 
         void draw() override {
             if (!model_ || model_->model.meshCount == 0) {
                 return;
             }
             scene().rq().submit3D(scene().layers().world(),
-                                  [model = model_, pos = pos_, tint = tint_](const Camera3D&, const Rectangle&) {
+                                  [model = model_, pos = pos_, overlay = overlayColor_, tileSize = tileSize_](
+                                  const Camera3D&, const Rectangle&) {
                                       const Vector3 scale{-1.0f, 1.0f, -1.0f};
+                                      // Overlay tint cube well below to avoid z-fighting
+                                      const float overlayHeight = tileSize * 0.02f;
+                                      const Vector3 overlaySize{tileSize * 0.92f, overlayHeight, tileSize * 0.92f};
+                                      Vector3 overlayPos = pos;
+                                      overlayPos.y -= overlayHeight * 0.5f + tileSize * 0.15f;
+                                      const Color overlayTint = ColorAlpha(overlay, 0.35f);
+                                      DrawCubeV(overlayPos, overlaySize, overlayTint);
+
                                       rlDisableBackfaceCulling();
-                                      DrawModelEx(model->model, pos, Vector3{0, 1, 0}, 0.0f, scale, tint);
+                                      DrawModelEx(model->model, pos, Vector3{0, 1, 0}, 0.0f, scale, WHITE);
                                       rlEnableBackfaceCulling();
                                   });
         }
@@ -198,7 +209,8 @@ namespace viewer {
     private:
         std::shared_ptr<LoadedModel> model_;
         Vector3 pos_;
-        Color tint_;
+        Color overlayColor_;
+        float tileSize_{1.0f};
     };
 
     PuzzlePiecePreviewScene::PuzzlePiecePreviewScene(rlge::Runtime& r, PuzzlePieceApplication* app, PieceView piece,
@@ -242,8 +254,7 @@ namespace viewer {
     }
 
     void PuzzlePiecePreviewScene::draw() {
-        // Force white background behind everything
-        ClearBackground(RAYWHITE);
+        ClearBackground(GRAY);
         Scene::draw();
     }
 
@@ -253,15 +264,16 @@ namespace viewer {
         runtime().addView3D(
             cam3d_,
             Rectangle{0.0f, 0.0f, w, h},
-            [this](float width, float height) {
+            [](const float width, const float height) {
                 return Rectangle{0.0f, 0.0f, width, height};
-            });
+            }
+        );
 
         cam3d_.setTarget({0.0f, 0.0f, 0.0f});
         cam3d_.setUp({0.0f, 1.0f, 0.0f});
         cam3d_.setFovy(45.0f);
         cam3d_.setProjection(CAMERA_PERSPECTIVE);
-        const float tileSize = 16.0f;
+        constexpr float tileSize = 16.0f;
         cam3d_.setPosition({
             span_ * tileSize * 1.5f + tileSize * 2.0f,
             span_ * tileSize * 0.8f + tileSize * 2.5f,
@@ -276,13 +288,14 @@ namespace viewer {
 
         warnings_.clear();
         originComputed_ = false;
+        boundsComputed_ = false;
 
         const size_t rows = piece_.cellLayout.size();
         size_t cols = 0;
         for (const auto& row : piece_.cellLayout) {
             cols = std::max(cols, row.size());
         }
-        const float tileSize = 16.0f;
+        constexpr auto tileSize = 16.0f;
         const Vector3 origin{
             -static_cast<float>(cols - 1) * 0.5f * tileSize,
             0.0f,
@@ -321,8 +334,7 @@ namespace viewer {
                 }
 
                 if (modelToUse) {
-                    const Color tint = ColorAlpha(fillColor, 0.75f);
-                    spawn<ModelEntity>(modelToUse, Vector3{pos.x, pos.y, pos.z}, tint);
+                    spawn<ModelEntity>(modelToUse, Vector3{pos.x, pos.y, pos.z}, fillColor, tileSize);
                 }
                 else {
                     spawn<TileEntity>(pos, size, fillColor);
@@ -336,8 +348,22 @@ namespace viewer {
             return {originRow_, originCol_};
         }
 
+        auto [minR, minC, maxR, maxC, hasReal] = realBounds_();
+        originComputed_ = true;
+        originRow_ = hasReal ? minR : 0;
+        originCol_ = hasReal ? minC : 0;
+        return {originRow_, originCol_};
+    }
+
+    std::tuple<size_t, size_t, size_t, size_t, bool> PuzzlePiecePreviewScene::realBounds_() const {
+        if (boundsComputed_) {
+            return {minRow_, minCol_, maxRow_, maxCol_, hasReal_};
+        }
+
         size_t minRow = std::numeric_limits<size_t>::max();
         size_t minCol = std::numeric_limits<size_t>::max();
+        size_t maxRow = 0;
+        size_t maxCol = 0;
 
         const size_t rows = piece_.cellLayout.size();
         for (size_t r = 0; r < rows; ++r) {
@@ -348,36 +374,39 @@ namespace viewer {
                     continue;
                 }
                 // Skip optional/check-only tiles
-                const auto ctIt = std::find_if(piece_.checkTypes.begin(), piece_.checkTypes.end(),
-                                               [symbol](const CheckTypeView& ct) { return ct.symbol == symbol; });
+                const auto ctIt = std::ranges::find_if(piece_.checkTypes,
+                                                       [symbol](const CheckTypeView& ct) {
+                                                           return ct.symbol == symbol;
+                                                       });
                 if (ctIt != piece_.checkTypes.end()) {
                     const bool allOptional = std::ranges::all_of(ctIt->networks, [](const CheckTypeNetworkView& n) {
                         return n.optional || n.check;
                     });
                     if (allOptional) {
-                        std::println("Skipping optional tile at ({}, {})", r, c);
                         continue;
                     }
                 }
-                if (r < minRow) {
-                    minRow = r;
-                }
-                if (c < minCol) {
-                    minCol = c;
-                }
+                minRow = std::min(minRow, r);
+                minCol = std::min(minCol, c);
+                maxRow = std::max(maxRow, r);
+                maxCol = std::max(maxCol, c);
             }
         }
 
         if (minRow == std::numeric_limits<size_t>::max()) {
-            minRow = 0;
-            minCol = 0;
+            minRow = maxRow = 0;
+            minCol = maxCol = 0;
+            hasReal_ = false;
+        } else {
+            hasReal_ = true;
         }
 
-        originComputed_ = true;
-        originRow_ = minRow;
-        originCol_ = minCol;
-        std::println("Real origin computed: row={}, col={}", originRow_, originCol_);
-        return {originRow_, originCol_};
+        boundsComputed_ = true;
+        minRow_ = minRow;
+        minCol_ = minCol;
+        maxRow_ = maxRow;
+        maxCol_ = maxCol;
+        return {minRow_, minCol_, maxRow_, maxCol_, hasReal_};
     }
 
     std::optional<DBPF::Tgi> PuzzlePiecePreviewScene::resolveModelTgi_(const size_t row, const size_t col) {

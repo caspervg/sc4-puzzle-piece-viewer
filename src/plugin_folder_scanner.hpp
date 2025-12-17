@@ -23,7 +23,7 @@ struct LoadProgress {
 
 class PluginFolderScanner {
 public:
-    explicit PluginFolderScanner(std::filesystem::path pluginsRoot);
+    explicit PluginFolderScanner(std::filesystem::path gameRoot, std::filesystem::path pluginsRoot);
     ~PluginFolderScanner();
 
     void start();
@@ -32,7 +32,6 @@ public:
     [[nodiscard]] bool isRunning() const { return running_.load(); }
     [[nodiscard]] LoadProgress snapshot() const;
     [[nodiscard]] const std::unordered_map<DBPF::Tgi, std::vector<std::filesystem::path>, DBPF::TgiHash>& tgiIndex() const { return tgiToFiles_; }
-    // Faster lookup when group is unknown: key = (type << 32) | instance
     [[nodiscard]] const std::unordered_map<uint64_t, std::vector<DBPF::Tgi>>& typeInstanceIndex() const { return typeInstanceToTgis_; }
     [[nodiscard]] const std::vector<std::filesystem::path>& files() const { return files_; }
 
@@ -42,6 +41,7 @@ private:
     void setCurrentFile_(std::string path);
     void addError_(std::string message);
 
+    std::filesystem::path gameRoot_;
     std::filesystem::path pluginsRoot_;
 
     std::thread workerThread_;

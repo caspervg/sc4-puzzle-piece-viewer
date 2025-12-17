@@ -33,6 +33,7 @@ private:
     void buildLayoutEntities_();
     std::optional<DBPF::Tgi> resolveModelTgi_(size_t row, size_t col);
     std::pair<size_t, size_t> realOrigin_() const;
+    std::tuple<size_t, size_t, size_t, size_t, bool> realBounds_() const;
     DBPF::Reader* readerForPath_(const std::filesystem::path& path);
     std::shared_ptr<LoadedModel> loadModel_(const DBPF::Tgi& tgi);
     void addWarning_(std::string msg);
@@ -53,6 +54,12 @@ private:
     mutable bool originComputed_{false};
     mutable size_t originRow_{0};
     mutable size_t originCol_{0};
+    mutable bool boundsComputed_{false};
+    mutable size_t minRow_{0};
+    mutable size_t minCol_{0};
+    mutable size_t maxRow_{0};
+    mutable size_t maxCol_{0};
+    mutable bool hasReal_{false};
 };
 
 } // namespace viewer

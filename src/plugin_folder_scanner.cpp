@@ -5,8 +5,9 @@
 #include <utility>
 
 namespace viewer {
-    PluginFolderScanner::PluginFolderScanner(std::filesystem::path pluginsRoot)
-        : pluginsRoot_(std::move(pluginsRoot)) {}
+    PluginFolderScanner::PluginFolderScanner(std::filesystem::path gameRoot, std::filesystem::path pluginsRoot)
+        : gameRoot_(std::move(gameRoot))
+          , pluginsRoot_(std::move(pluginsRoot)) {}
 
     PluginFolderScanner::~PluginFolderScanner() {
         shutdown();
@@ -89,18 +90,18 @@ namespace viewer {
             }
 
             {
-            std::lock_guard lock(mutex_);
-            for (const auto& tgi : uniqueTgis) {
-                tgiToFiles_[tgi].push_back(file);
-                const uint64_t key = (static_cast<uint64_t>(tgi.type) << 32u) | static_cast<uint64_t>(tgi.instance);
-                auto& vec = typeInstanceToTgis_[key];
-                if (std::find(vec.begin(), vec.end(), tgi) == vec.end()) {
-                    vec.push_back(tgi);
+                std::lock_guard lock(mutex_);
+                for (const auto& tgi : uniqueTgis) {
+                    tgiToFiles_[tgi].push_back(file);
+                    const uint64_t key = (static_cast<uint64_t>(tgi.type) << 32u) | static_cast<uint64_t>(tgi.instance);
+                    auto& vec = typeInstanceToTgis_[key];
+                    if (std::find(vec.begin(), vec.end(), tgi) == vec.end()) {
+                        vec.push_back(tgi);
+                    }
                 }
             }
-        }
 
-        ++processedFiles_;
+            ++processedFiles_;
         }
 
         setCurrentFile_(std::string{});
@@ -111,9 +112,19 @@ namespace viewer {
     void PluginFolderScanner::scanFiles_() {
         std::vector<std::filesystem::path> files;
         std::error_code ec;
-        if (!std::filesystem::exists(pluginsRoot_, ec)) {
+        if (!std::filesystem::exists(pluginsRoot_, ec) && !std::filesystem::exists(gameRoot_)) {
             done_ = true;
             return;
+        }
+        for (auto it = std::filesystem::directory_iterator(
+                 gameRoot_, std::filesystem::directory_options::skip_permission_denied, ec);
+             it != std::filesystem::directory_iterator(); ++it) {
+            if (it->is_regular_file()) {
+                const auto ext = it->path().extension().string();
+                if (ext == ".dat" || ext == ".DAT") {
+                    files.push_back(it->path());
+                }
+            }
         }
         for (auto it = std::filesystem::recursive_directory_iterator(
                  pluginsRoot_, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -140,5 +151,4 @@ namespace viewer {
         std::lock_guard lock(mutex_);
         errors_.push_back(std::move(message));
     }
-
 } // namespace viewer

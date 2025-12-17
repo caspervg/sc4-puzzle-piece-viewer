@@ -301,31 +301,32 @@ namespace viewer {
 
         const auto& index = app_->tgiIndex();
         const auto it = index.find(DBPF::kRul0Tgi);
-        if (it == index.end()) {
+        if (it == index.end() || it->second.empty()) {
             return;
         }
 
+        // Use only the latest RUL0 in load order (last path)
+        const auto& path = it->second.back();
+        rul0Files_.push_back(path);
+
         DBPF::Reader reader;
-        for (const auto& path : it->second) {
-            rul0Files_.push_back(path);
-            if (!reader.LoadFile(path)) {
-                errors_.push_back(std::format("Failed to load DBPF file: {}", path.string()));
-                continue;
-            }
+        if (!reader.LoadFile(path)) {
+            errors_.push_back(std::format("Failed to load DBPF file: {}", path.string()));
+            return;
+        }
 
-            auto record = reader.LoadRUL0();
-            if (!record.has_value()) {
-                errors_.push_back(std::format("Failed to parse RUL0 in {}: {}", path.string(), record.error().message));
-                continue;
-            }
+        auto record = reader.LoadRUL0();
+        if (!record.has_value()) {
+            errors_.push_back(std::format("Failed to parse RUL0 in {}: {}", path.string(), record.error().message));
+            return;
+        }
 
-            auto views = BuildPieceViews(*record);
-            for (auto& view : views) {
-                pieces_.push_back(PuzzlePieceEntry{
-                    .sourceFile = path,
-                    .view = std::move(view)
-                });
-            }
+        auto views = BuildPieceViews(*record);
+        for (auto& view : views) {
+            pieces_.push_back(PuzzlePieceEntry{
+                .sourceFile = path,
+                .view = std::move(view)
+            });
         }
 
         std::ranges::sort(pieces_, [](const PuzzlePieceEntry& a, const PuzzlePieceEntry& b) {
@@ -340,20 +341,20 @@ namespace viewer {
     void PuzzlePiecesScene::rebuildFiltered_() {
         filteredIndices_.clear();
         const std::string needleRaw(searchBuf_.data());
-        if (needleRaw.empty()) {
-            return;
-        }
-
         std::string needle = needleRaw;
         std::ranges::transform(needle, needle.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-        for (size_t i = 0; i < pieces_.size(); ++i) {
-            const auto& p = pieces_[i];
-            std::string hay = p.view.shortDescription;
-            std::ranges::transform(hay, hay.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (needle.empty()) {
+            filteredIndices_.clear();
+        } else {
+            for (size_t i = 0; i < pieces_.size(); ++i) {
+                const auto& p = pieces_[i];
+                std::string hay = p.view.shortDescription;
+                std::ranges::transform(hay, hay.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-            if (hay.find(needle) != std::string::npos) {
-                filteredIndices_.push_back(i);
+                if (hay.find(needle) != std::string::npos) {
+                    filteredIndices_.push_back(i);
+                }
             }
         }
         if (!filteredIndices_.empty()) {
