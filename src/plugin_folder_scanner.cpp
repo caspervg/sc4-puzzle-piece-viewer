@@ -1,5 +1,6 @@
 #include "plugin_folder_scanner.hpp"
 
+#include <algorithm>
 #include <print>
 #include <unordered_set>
 #include <utility>
@@ -66,42 +67,101 @@ namespace viewer {
         }
         totalFiles_ = filesCopy.size();
 
-        DBPF::Reader reader;
-        for (const auto& file : filesCopy) {
-            if (stop_) {
-                break;
-            }
-            setCurrentFile_(file.string());
-            if (!reader.LoadFile(file)) {
-                addError_(std::string("Failed to load DBPF file: ") + file.string());
-                ++processedFiles_;
-                continue;
-            }
+        if (filesCopy.empty()) {
+            setCurrentFile_(std::string{});
+            done_ = true;
+            running_ = false;
+            return;
+        }
 
-            std::println("Loaded DBPF file: {}", file.string());
+        const unsigned int hwThreads = std::thread::hardware_concurrency();
+        const unsigned int workerCount = std::max(1u, std::min(hwThreads == 0 ? 4u : hwThreads, 8u));
 
-            const auto& index = reader.GetIndex();
-            entriesIndexed_ += index.size();
+        std::atomic_size_t nextIndex{0};
+        struct ThreadResult {
+            std::unordered_map<DBPF::Tgi, std::vector<std::filesystem::path>, DBPF::TgiHash> tgiToFiles;
+            std::unordered_map<uint64_t, std::vector<DBPF::Tgi>> typeInstanceToTgis;
+            std::vector<std::string> errors;
+        };
 
-            std::unordered_set<DBPF::Tgi, DBPF::TgiHash> uniqueTgis;
-            uniqueTgis.reserve(index.size());
-            for (const auto& entry : index) {
-                uniqueTgis.insert(entry.tgi);
-            }
+        std::vector<ThreadResult> results(workerCount);
+        std::vector<std::thread> workers;
+        workers.reserve(workerCount);
 
-            {
-                std::lock_guard lock(mutex_);
-                for (const auto& tgi : uniqueTgis) {
-                    tgiToFiles_[tgi].push_back(file);
-                    const uint64_t key = (static_cast<uint64_t>(tgi.type) << 32u) | static_cast<uint64_t>(tgi.instance);
-                    auto& vec = typeInstanceToTgis_[key];
-                    if (std::find(vec.begin(), vec.end(), tgi) == vec.end()) {
-                        vec.push_back(tgi);
+        for (unsigned int i = 0; i < workerCount; ++i) {
+            workers.emplace_back([this, &filesCopy, &nextIndex, &results, i]() {
+                DBPF::Reader reader;
+                auto& local = results[i];
+                std::unordered_set<DBPF::Tgi, DBPF::TgiHash> uniqueTgis;
+
+                while (!stop_.load()) {
+                    const size_t idx = nextIndex.fetch_add(1);
+                    if (idx >= filesCopy.size()) {
+                        break;
                     }
-                }
-            }
 
-            ++processedFiles_;
+                    const auto& file = filesCopy[idx];
+                    setCurrentFile_(file.string());
+
+                    if (!reader.LoadFile(file)) {
+                        local.errors.push_back(std::string("Failed to load DBPF file: ") + file.string());
+                        ++processedFiles_;
+                        continue;
+                    }
+
+                    const auto& index = reader.GetIndex();
+                    entriesIndexed_.fetch_add(index.size());
+
+                    uniqueTgis.clear();
+                    uniqueTgis.reserve(index.size());
+                    for (const auto& entry : index) {
+                        uniqueTgis.insert(entry.tgi);
+                    }
+
+                    for (const auto& tgi : uniqueTgis) {
+                        local.tgiToFiles[tgi].push_back(file);
+                        const uint64_t key = (static_cast<uint64_t>(tgi.type) << 32u) | static_cast<uint64_t>(tgi.instance);
+                        local.typeInstanceToTgis[key].push_back(tgi);
+                    }
+
+                    ++processedFiles_;
+                }
+            });
+        }
+
+        for (auto& worker : workers) {
+            if (worker.joinable()) {
+                worker.join();
+            }
+        }
+
+        size_t tgiReserve = 0;
+        size_t typeInstReserve = 0;
+        for (const auto& res : results) {
+            tgiReserve += res.tgiToFiles.size();
+            typeInstReserve += res.typeInstanceToTgis.size();
+        }
+        tgiToFiles_.reserve(tgiToFiles_.size() + tgiReserve);
+        typeInstanceToTgis_.reserve(typeInstanceToTgis_.size() + typeInstReserve);
+
+        for (auto& res : results) {
+            for (auto& [tgi, paths] : res.tgiToFiles) {
+                auto& dest = tgiToFiles_[tgi];
+                dest.reserve(dest.size() + paths.size());
+                dest.insert(dest.end(), paths.begin(), paths.end());
+            }
+            for (auto& [key, tgis] : res.typeInstanceToTgis) {
+                auto& dest = typeInstanceToTgis_[key];
+                dest.reserve(dest.size() + tgis.size());
+                dest.insert(dest.end(), tgis.begin(), tgis.end());
+            }
+            for (auto& err : res.errors) {
+                errors_.push_back(std::move(err));
+            }
+        }
+
+        for (auto& [tgi, paths] : tgiToFiles_) {
+            std::sort(paths.begin(), paths.end());
         }
 
         setCurrentFile_(std::string{});
