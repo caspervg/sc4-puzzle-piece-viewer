@@ -27,6 +27,7 @@ namespace viewer {
             errors_.clear();
             files_.clear();
             tgiToFiles_.clear();
+            typeInstanceToTgis_.clear();
         }
         running_ = true;
         workerThread_ = std::thread([this] { worker_(); });
@@ -88,13 +89,18 @@ namespace viewer {
             }
 
             {
-                std::lock_guard lock(mutex_);
-                for (const auto& tgi : uniqueTgis) {
-                    tgiToFiles_[tgi].push_back(file);
+            std::lock_guard lock(mutex_);
+            for (const auto& tgi : uniqueTgis) {
+                tgiToFiles_[tgi].push_back(file);
+                const uint64_t key = (static_cast<uint64_t>(tgi.type) << 32u) | static_cast<uint64_t>(tgi.instance);
+                auto& vec = typeInstanceToTgis_[key];
+                if (std::find(vec.begin(), vec.end(), tgi) == vec.end()) {
+                    vec.push_back(tgi);
                 }
             }
+        }
 
-            ++processedFiles_;
+        ++processedFiles_;
         }
 
         setCurrentFile_(std::string{});

@@ -1,6 +1,7 @@
 #include "model_builder.hpp"
 
 #include <cstring>
+#include <functional>
 #include <print>
 
 #include "s3d_mesh_builder.hpp"
@@ -14,7 +15,8 @@ std::optional<LoadedModel> BuildModelFromRecord(const S3D::Record& record,
                                                 bool previewMode,
                                                 bool nightMode,
                                                 bool nightOverlay,
-                                                float rotationDegrees) {
+                                                float rotationDegrees,
+                                                std::function<std::optional<FSH::Record>(uint32_t inst, uint32_t group)> extraTextureLookup) {
     if (record.animation.animatedMeshes.empty() &&
         record.vertexBuffers.empty()) {
         return std::nullopt;
@@ -75,7 +77,8 @@ std::optional<LoadedModel> BuildModelFromRecord(const S3D::Record& record,
     for (size_t i = 0; i < meshSources.size(); ++i) {
         Mesh mesh{};
         const float yLift = center.y - record.bbMin.y;
-        if (!BuildMeshFromSource(meshSources[i], center, yLift, mesh)) {
+        const bool preserveSpace = previewMode; // keep original positioning for preview
+        if (!BuildMeshFromSource(meshSources[i], center, yLift, mesh, preserveSpace)) {
             cleanup();
             return std::nullopt;
         }
@@ -88,7 +91,7 @@ std::optional<LoadedModel> BuildModelFromRecord(const S3D::Record& record,
 
         if (matInfo) {
             for (const auto& texInfo : matInfo->textures) {
-                if (auto texture = LoadTextureForMaterial(reader, tgi, texInfo.textureID, nightMode, nightOverlay)) {
+                if (auto texture = LoadTextureForMaterial(reader, tgi, texInfo.textureID, nightMode, nightOverlay, extraTextureLookup)) {
                     // Inspired by S3DTexturesHolder: clamp + linear filtering works best
                     // for previewing sprite LODs. Respect material flags when not previewing.
                     if (previewMode) {

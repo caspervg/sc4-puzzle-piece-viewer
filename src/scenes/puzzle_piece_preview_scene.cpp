@@ -1,14 +1,25 @@
 #include "puzzle_piece_preview_scene.hpp"
 
 #include <algorithm>
+#include <format>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <limits>
+#include <unordered_set>
+#include <print>
+#include <rlgl.h>
 
 #include <imgui.h>
-#include <rlImGui.h>
 #include <raylib.h>
 
+#include <print>
 #include "entity.hpp"
-#include "../events.hpp"
+#include "ExemplarStructures.h"
+#include "FSHStructures.h"
 #include "../application.hpp"
+#include "../events.hpp"
+#include "../model_builder.hpp"
 
 namespace {
     const ImU32 kStartMarkerColor = ImColor(0.98f, 0.82f, 0.25f);
@@ -18,9 +29,11 @@ namespace {
     bool IsStartMarker(const char symbol) {
         return symbol == '^' || symbol == '<';
     }
+
     bool IsNoTileMarker(const char symbol) {
         return symbol == '.';
     }
+
     bool IsSpecialTileMarker(const char symbol) {
         return symbol == '+';
     }
@@ -118,23 +131,25 @@ namespace {
 }
 
 namespace viewer {
-
     class GridEntity : public rlge::Entity {
     public:
-        GridEntity(rlge::Scene& s, int size)
+        GridEntity(rlge::Scene& s, int size, float cellSize)
             : rlge::Entity(s)
-              , size_(size) {}
+              , size_(size)
+              , cellSize_(cellSize) {}
 
         void draw() override {
-            scene().rq().submitWorld([size = size_] {
-                DrawGrid(size, 1.0f);
-                DrawLine3D({-5.0f, 0.0f, 0.0f}, {5.0f, 0.0f, 0.0f}, RED);
-                DrawLine3D({0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 5.0f}, BLUE);
+            scene().rq().submitWorld([size = size_, cell = cellSize_] {
+                DrawGrid(size, cell);
+                const float axis = cell * 5.0f;
+                DrawLine3D({-axis, 0.0f, 0.0f}, {axis, 0.0f, 0.0f}, RED);
+                DrawLine3D({0.0f, 0.0f, -axis}, {0.0f, 0.0f, axis}, BLUE);
             });
         }
 
     private:
         int size_;
+        float cellSize_;
     };
 
     class TileEntity : public rlge::Entity {
@@ -146,10 +161,11 @@ namespace viewer {
               , color_(color) {}
 
         void draw() override {
-            scene().rq().submit3D(scene().layers().world(), [pos = pos_, size = size_, color = color_](const Camera3D&, const Rectangle&) {
-                DrawCubeV(pos, size, color);
-                DrawCubeWiresV(pos, size, BLACK);
-            });
+            scene().rq().submit3D(scene().layers().world(),
+                                  [pos = pos_, size = size_, color = color_](const Camera3D&, const Rectangle&) {
+                                      DrawCubeV(pos, size, color);
+                                      DrawCubeWiresV(pos, size, BLACK);
+                                  });
         }
 
     private:
@@ -158,18 +174,50 @@ namespace viewer {
         Color color_;
     };
 
+    class ModelEntity : public rlge::Entity {
+    public:
+        ModelEntity(rlge::Scene& s, std::shared_ptr<LoadedModel> model, const Vector3 pos, const Color tint)
+            : Entity(s)
+              , model_(std::move(model))
+              , pos_(pos)
+              , tint_(tint) {}
+
+        void draw() override {
+            if (!model_ || model_->model.meshCount == 0) {
+                return;
+            }
+            scene().rq().submit3D(scene().layers().world(),
+                                  [model = model_, pos = pos_, tint = tint_](const Camera3D&, const Rectangle&) {
+                                      const Vector3 scale{-1.0f, 1.0f, -1.0f};
+                                      rlDisableBackfaceCulling();
+                                      DrawModelEx(model->model, pos, Vector3{0, 1, 0}, 0.0f, scale, tint);
+                                      rlEnableBackfaceCulling();
+                                  });
+        }
+
+    private:
+        std::shared_ptr<LoadedModel> model_;
+        Vector3 pos_;
+        Color tint_;
+    };
+
     PuzzlePiecePreviewScene::PuzzlePiecePreviewScene(rlge::Runtime& r, PuzzlePieceApplication* app, PieceView piece,
                                                      std::filesystem::path source)
         : rlge::Scene(r)
           , app_(app)
           , piece_(std::move(piece))
-          , source_(std::move(source)) {
+          , source_(std::move(source)) {}
+
+    PuzzlePiecePreviewScene::~PuzzlePiecePreviewScene() {
+        modelCache_.clear(); // shared_ptr deleter releases GPU resources
+        readerCache_.clear();
     }
 
     void PuzzlePiecePreviewScene::enter() {
         Scene::enter();
         span_ = static_cast<float>(std::max(piece_.cellLayout.size(),
                                             piece_.cellLayout.empty() ? 1u : piece_.cellLayout[0].size()));
+        rebuildDebugInfo_();
         setupView_();
         buildLayoutEntities_();
     }
@@ -187,22 +235,16 @@ namespace viewer {
 
         // Simple idle orbit for some motion
         const float yaw = GetTime() * 15.0f * DEG2RAD;
-        const float radius = std::max(6.0f, span_ * 1.4f);
+        const float tileSize = 16.0f;
+        const float radius = std::max(6.0f * tileSize, span_ * tileSize * 1.4f);
         const float pitch = 25.0f * DEG2RAD;
         cam3d_.orbitTarget(yaw, pitch, radius);
     }
 
     void PuzzlePiecePreviewScene::draw() {
+        // Force white background behind everything
+        ClearBackground(RAYWHITE);
         Scene::draw();
-
-        rq().submitUI([this] {
-            const int padding = 12;
-            DrawRectangle(padding - 4, padding - 4, 360, 84, ColorAlpha(BLACK, 0.35f));
-            DrawRectangleLines(padding - 4, padding - 4, 360, 84, ColorAlpha(RAYWHITE, 0.4f));
-            DrawText(TextFormat("Piece 0x%08X", piece_.id), padding, padding, 20, RAYWHITE);
-            DrawText(source_.string().c_str(), padding, padding + 22, 16, RAYWHITE);
-            DrawText("Esc: back", padding, padding + 42, 16, RAYWHITE);
-        });
     }
 
     void PuzzlePiecePreviewScene::setupView_() {
@@ -210,7 +252,7 @@ namespace viewer {
         runtime().clearViews();
         runtime().addView3D(
             cam3d_,
-            Rectangle{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)},
+            Rectangle{0.0f, 0.0f, w, h},
             [this](float width, float height) {
                 return Rectangle{0.0f, 0.0f, width, height};
             });
@@ -219,7 +261,12 @@ namespace viewer {
         cam3d_.setUp({0.0f, 1.0f, 0.0f});
         cam3d_.setFovy(45.0f);
         cam3d_.setProjection(CAMERA_PERSPECTIVE);
-        cam3d_.setPosition({span_ * 1.5f + 2.0f, span_ * 1.2f + 2.5f, span_ * 1.5f + 2.0f});
+        const float tileSize = 16.0f;
+        cam3d_.setPosition({
+            span_ * tileSize * 1.5f + tileSize * 2.0f,
+            span_ * tileSize * 0.8f + tileSize * 2.5f,
+            span_ * tileSize * 1.5f + tileSize * 2.0f
+        });
     }
 
     void PuzzlePiecePreviewScene::buildLayoutEntities_() {
@@ -227,19 +274,22 @@ namespace viewer {
             return;
         }
 
+        warnings_.clear();
+        originComputed_ = false;
+
         const size_t rows = piece_.cellLayout.size();
         size_t cols = 0;
         for (const auto& row : piece_.cellLayout) {
             cols = std::max(cols, row.size());
         }
-        const float tileSize = 1.0f;
+        const float tileSize = 16.0f;
         const Vector3 origin{
             -static_cast<float>(cols - 1) * 0.5f * tileSize,
             0.0f,
             static_cast<float>(rows - 1) * 0.5f * tileSize
         };
 
-        spawn<GridEntity>(std::max<int>(rows, cols) + 2);
+        spawn<GridEntity>(std::max<int>(rows, cols) + 2, tileSize);
 
         for (size_t row = 0; row < rows; ++row) {
             const auto& rowStr = piece_.cellLayout[row];
@@ -252,14 +302,298 @@ namespace viewer {
                 const ImU32 fill = SymbolColor(piece_, symbol, col + row * cols);
                 const Color fillColor = ToRaylibColor(fill);
                 const float height = IsNoTileMarker(symbol) ? 0.12f : (IsSpecialTileMarker(symbol) ? 0.45f : 0.35f);
+                const float xFlippedCol = static_cast<float>((cols - 1) - col); // flip horizontally to match 2D grid
                 const Vector3 pos{
-                    origin.x + static_cast<float>(col) * tileSize,
+                    origin.x + xFlippedCol * tileSize,
                     height * 0.5f,
                     origin.z - static_cast<float>(row) * tileSize
                 };
                 const Vector3 size{tileSize * 0.9f, height, tileSize * 0.9f};
-                spawn<TileEntity>(pos, size, fillColor);
+
+                const bool isStart = IsStartMarker(symbol);
+                const bool isNoTile = IsNoTileMarker(symbol);
+
+                std::shared_ptr<LoadedModel> modelToUse = nullptr;
+                if (!isStart && !isNoTile) {
+                    if (auto modelTgi = resolveModelTgi_(row, col)) {
+                        modelToUse = loadModel_(*modelTgi);
+                    }
+                }
+
+                if (modelToUse) {
+                    const Color tint = ColorAlpha(fillColor, 0.75f);
+                    spawn<ModelEntity>(modelToUse, Vector3{pos.x, pos.y, pos.z}, tint);
+                }
+                else {
+                    spawn<TileEntity>(pos, size, fillColor);
+                }
             }
         }
+    }
+
+    std::pair<size_t, size_t> PuzzlePiecePreviewScene::realOrigin_() const {
+        if (originComputed_) {
+            return {originRow_, originCol_};
+        }
+
+        size_t minRow = std::numeric_limits<size_t>::max();
+        size_t minCol = std::numeric_limits<size_t>::max();
+
+        const size_t rows = piece_.cellLayout.size();
+        for (size_t r = 0; r < rows; ++r) {
+            const auto& rowStr = piece_.cellLayout[r];
+            for (size_t c = 0; c < rowStr.size(); ++c) {
+                const char symbol = rowStr[c];
+                if (symbol == ' ' || symbol == '0' || IsNoTileMarker(symbol) || IsStartMarker(symbol)) {
+                    continue;
+                }
+                // Skip optional/check-only tiles
+                const auto ctIt = std::find_if(piece_.checkTypes.begin(), piece_.checkTypes.end(),
+                                               [symbol](const CheckTypeView& ct) { return ct.symbol == symbol; });
+                if (ctIt != piece_.checkTypes.end()) {
+                    const bool allOptional = std::ranges::all_of(ctIt->networks, [](const CheckTypeNetworkView& n) {
+                        return n.optional || n.check;
+                    });
+                    if (allOptional) {
+                        std::println("Skipping optional tile at ({}, {})", r, c);
+                        continue;
+                    }
+                }
+                if (r < minRow) {
+                    minRow = r;
+                }
+                if (c < minCol) {
+                    minCol = c;
+                }
+            }
+        }
+
+        if (minRow == std::numeric_limits<size_t>::max()) {
+            minRow = 0;
+            minCol = 0;
+        }
+
+        originComputed_ = true;
+        originRow_ = minRow;
+        originCol_ = minCol;
+        std::println("Real origin computed: row={}, col={}", originRow_, originCol_);
+        return {originRow_, originCol_};
+    }
+
+    std::optional<DBPF::Tgi> PuzzlePiecePreviewScene::resolveModelTgi_(const size_t row, const size_t col) {
+        if (app_ == nullptr) {
+            return std::nullopt;
+        }
+        if (piece_.autoTileBase == 0xFFFFFFFF) {
+            addWarning_("AutoTileBase missing; cannot resolve tile models.");
+            return std::nullopt;
+        }
+
+        const auto [originRow, originCol] = realOrigin_();
+        const size_t relRow = row - originRow;
+        const size_t relCol = col - originCol;
+
+        const uint32_t instance = piece_.autoTileBase +
+            static_cast<uint32_t>(relCol) * 0x100u +
+            static_cast<uint32_t>(relRow) * 0x10u;
+        constexpr auto exemplarType = 0x6534284Au;
+        const uint64_t fastKey = (static_cast<uint64_t>(exemplarType) << 32u) | static_cast<uint64_t>(instance);
+
+        const auto& index = app_->tgiIndex();
+        const auto& fast = app_->typeInstanceIndex();
+        const auto fastIt = fast.find(fastKey);
+
+        if (fastIt == fast.end()) {
+            //addWarning_(std::format("No exemplar for tile ({}, {}) I=0x{:08X} (type match only, any group)", row, col, instance));
+            return std::nullopt;
+        }
+
+        const auto& candidates = fastIt->second;
+        for (const auto& matchedTgi : candidates) {
+            if (matchedTgi.group == 0x89ac5643u) {
+                // Likely a T21
+                continue;
+            }
+            auto mapIt = index.find(matchedTgi);
+            if (mapIt == index.end()) {
+                continue;
+            }
+
+            for (const auto& path : mapIt->second) {
+                const DBPF::Reader* reader = readerForPath_(path);
+                if (!reader) {
+                    continue;
+                }
+
+                auto exemplar = reader->LoadExemplar(matchedTgi);
+                if (!exemplar.has_value()) {
+                    addWarning_(std::format("Failed exemplar 0x{:08X} in {}", matchedTgi.instance, path.string()));
+                    continue;
+                }
+
+                // Prefer RKT0; fall back to RKT3 (zoom-indexed)
+                if (const Exemplar::Property* rkt0 = exemplar->FindProperty(0x27812820u)) {
+                    if (rkt0->isList && rkt0->type == Exemplar::ValueType::UInt32 && rkt0->values.size() >= 3) {
+                        uint32_t vals[3]{};
+                        auto ok = true;
+                        for (size_t i = 0; i < 3; ++i) {
+                            if (const auto val = std::get_if<uint32_t>(&rkt0->values[i])) {
+                                vals[i] = *val;
+                            }
+                            else {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) {
+                            return DBPF::Tgi{vals[0], vals[1], vals[2]};
+                        }
+                        addWarning_(std::format("Exemplar 0x{:08X} has malformed RKT0", instance));
+                    }
+                }
+
+                if (const Exemplar::Property* rkt3 = exemplar->FindProperty(0x27812823u)) {
+                    // Expect at least T,G plus zoom entries; use entry 6 for closest zoom as per hint
+                    if (rkt3->isList && rkt3->type == Exemplar::ValueType::UInt32 && rkt3->values.size() > 6) {
+                        const auto* t = std::get_if<uint32_t>(&rkt3->values[0]);
+                        const auto* g = std::get_if<uint32_t>(&rkt3->values[1]);
+                        const auto* i6 = std::get_if<uint32_t>(&rkt3->values[6]);
+                        if (t && g && i6) {
+                            return DBPF::Tgi{*t, *g, *i6};
+                        }
+                        addWarning_(std::format("Exemplar 0x{:08X} 0x{:08X} has malformed RKT3", matchedTgi.group,
+                                                instance));
+                    }
+                }
+
+                addWarning_(std::format("Exemplar 0x{:08X} 0x{:08X} missing RKT0/RKT3", matchedTgi.group, instance));
+            }
+        }
+
+        addWarning_(std::format("Could not resolve S3D for tile ({}, {})", row, col));
+        return std::nullopt;
+    }
+
+    DBPF::Reader* PuzzlePiecePreviewScene::readerForPath_(const std::filesystem::path& path) {
+        const auto it = readerCache_.find(path);
+        if (it != readerCache_.end()) {
+            return it->second.get();
+        }
+
+        auto reader = std::make_unique<DBPF::Reader>();
+        if (!reader->LoadFile(path)) {
+            addWarning_(std::format("Failed to load DBPF {}", path.string()));
+            return nullptr;
+        }
+
+        std::println("Loaded DBPF for preview: {}", path.string());
+
+        auto* ptr = reader.get();
+        readerCache_.emplace(path, std::move(reader));
+        return ptr;
+    }
+
+    std::shared_ptr<LoadedModel> PuzzlePiecePreviewScene::loadModel_(const DBPF::Tgi& tgi) {
+        if (auto it = modelCache_.find(tgi); it != modelCache_.end()) {
+            return it->second;
+        }
+        if (failedModels_.contains(tgi)) {
+            return nullptr;
+        }
+        if (app_ == nullptr) {
+            failedModels_.insert(tgi);
+            return nullptr;
+        }
+
+        const auto& index = app_->tgiIndex();
+        const auto found = index.find(tgi);
+        if (found == index.end()) {
+            addWarning_(std::format("Missing S3D {:08X}:{:08X}:{:08X}", tgi.type, tgi.group, tgi.instance));
+            failedModels_.insert(tgi);
+            return nullptr;
+        }
+
+        const auto makeHandle = [](LoadedModel&& model) {
+            return std::shared_ptr<LoadedModel>(
+                new LoadedModel(std::move(model)),
+                [](LoadedModel* m) {
+                    if (m) {
+                        std::optional<LoadedModel> opt;
+                        opt.emplace(std::move(*m));
+                        ReleaseLoadedModel(opt);
+                        delete m;
+                    }
+                });
+        };
+
+        for (const auto& path : found->second) {
+            DBPF::Reader* reader = readerForPath_(path);
+            if (!reader) {
+                continue;
+            }
+
+            auto record = reader->LoadS3D(tgi);
+            if (!record.has_value()) {
+                addWarning_(std::format("Failed S3D {:08X}:{:08X}:{:08X} in {}", tgi.type, tgi.group, tgi.instance,
+                                        path.string()));
+                continue;
+            }
+
+            auto extraLookup = [this](uint32_t inst, uint32_t group) -> std::optional<FSH::Record> {
+                if (!app_) {
+                    return std::nullopt;
+                }
+                const DBPF::Tgi key{0x7AB50E44u, group, inst};
+                const auto& index = app_->tgiIndex();
+                const auto it = index.find(key);
+                if (it == index.end()) {
+                    return std::nullopt;
+                }
+                for (const auto& path : it->second) {
+                    if (auto* r = readerForPath_(path)) {
+                        auto fsh = r->LoadFSH(key);
+                        if (fsh.has_value() && !fsh->entries.empty() && !fsh->entries[0].bitmaps.empty()) {
+                            return fsh.value();
+                        }
+                    }
+                }
+                return std::nullopt;
+            };
+
+            if (auto built = BuildModelFromRecord(*record, tgi, *reader, true, false, true, 0.0f, extraLookup)) {
+                auto handle = makeHandle(std::move(*built));
+                modelCache_.emplace(tgi, handle);
+                return handle;
+            }
+        }
+
+        addWarning_(std::format("Could not build model {:08X}:{:08X}:{:08X}", tgi.type, tgi.group, tgi.instance));
+        failedModels_.insert(tgi);
+        return nullptr;
+    }
+
+    void PuzzlePiecePreviewScene::addWarning_(std::string msg) {
+        if (std::ranges::find(warnings_, msg) == warnings_.end()) {
+            warnings_.push_back(std::move(msg));
+        }
+    }
+
+    void PuzzlePiecePreviewScene::rebuildDebugInfo_() {
+        exemplarCount_ = 0;
+        s3dCount_ = 0;
+        if (!app_) {
+            return;
+        }
+
+        for (const auto& kv : app_->tgiIndex()) {
+            if (kv.first.type == 0x6534284Au) {
+                exemplarCount_ += kv.second.size();
+            }
+            if (kv.first.type == 0x5AD0E817u) {
+                s3dCount_ += kv.second.size();
+            }
+        }
+
+        std::println("TGI index stats -> Exemplars: {}  S3D: {}", exemplarCount_, s3dCount_);
     }
 } // namespace viewer

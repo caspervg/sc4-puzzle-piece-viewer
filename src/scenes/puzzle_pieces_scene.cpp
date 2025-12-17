@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include <imgui.h>
+#include <ranges>
 #include <rlImGui.h>
 #include <raylib.h>
 #include <rlgl.h>
@@ -224,18 +225,29 @@ namespace viewer {
             ImGui::Columns(2, nullptr, false);
 
             ImGui::BeginChild("PieceList", ImVec2(0, 0), true);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputTextWithHint("##search", "Search ID or name...", searchBuf_.data(), searchBuf_.size())) {
+                rebuildFiltered_();
+                selectedIndex_ = 0;
+            }
+            ImGui::Separator();
+
             if (pieces_.empty()) {
                 ImGui::TextUnformatted("No puzzle pieces were found in the scanned plugin files.");
             }
             else {
+                const auto& list = filteredIndices_;
                 ImGuiListClipper clipper;
-                clipper.Begin(static_cast<int>(pieces_.size()));
+                clipper.Begin(static_cast<int>(std::distance(list.begin(), list.end())));
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
-                        const bool selected = static_cast<size_t>(row) == selectedIndex_;
-                        const auto& piece = pieces_[row];
+                        const size_t idx = filteredIndices_.empty()
+                                               ? static_cast<size_t>(row)
+                                               : filteredIndices_[row];
+                        const bool selected = idx == selectedIndex_;
+                        const auto& piece = pieces_[idx];
                         if (ImGui::Selectable(piece.view.shortDescription.c_str(), selected)) {
-                            selectedIndex_ = static_cast<size_t>(row);
+                            selectedIndex_ = idx;
                         }
                     }
                 }
@@ -244,17 +256,17 @@ namespace viewer {
 
             ImGui::NextColumn();
 
-            ImGui::BeginChild("PieceDetail", ImVec2(0, 0), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
-            if (pieces_.empty()) {
-                ImGui::TextUnformatted("Select a puzzle piece to see its details.");
-            }
-            else {
-                selectedIndex_ = std::min(selectedIndex_, pieces_.size() - 1);
-                const auto& selected = pieces_[selectedIndex_];
-                ImGui::Text("ID: 0x%08X", selected.view.id);
-                const std::string source = selected.sourceFile.string();
-                ImGui::TextWrapped("Source: %s", source.c_str());
-                if (ImGui::Button("View 3D preview")) {
+        ImGui::BeginChild("PieceDetail", ImVec2(0, 0), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+        if (pieces_.empty()) {
+            ImGui::TextUnformatted("Select a puzzle piece to see its details.");
+        }
+        else {
+            selectedIndex_ = std::min(selectedIndex_, pieces_.size() - 1);
+            const auto& selected = pieces_[selectedIndex_];
+            ImGui::Text("ID: 0x%08X", selected.view.id);
+            const std::string source = selected.sourceFile.string();
+            ImGui::TextWrapped("Source: %s", source.c_str());
+            if (ImGui::Button("View 3D preview")) {
                     gameEvents().enqueue(ViewPiece3D{
                         .sourceFile = selected.sourceFile,
                         .piece = selected.view
@@ -277,9 +289,11 @@ namespace viewer {
 
     void PuzzlePiecesScene::loadPuzzlePieces_() {
         pieces_.clear();
+        filteredIndices_.clear();
         rul0Files_.clear();
         errors_.clear();
         selectedIndex_ = 0;
+        searchBuf_.fill('\0');
 
         if (app_ == nullptr) {
             return;
@@ -320,6 +334,33 @@ namespace viewer {
             }
             return a.view.id < b.view.id;
         });
+        rebuildFiltered_();
+    }
+
+    void PuzzlePiecesScene::rebuildFiltered_() {
+        filteredIndices_.clear();
+        const std::string needleRaw(searchBuf_.data());
+        if (needleRaw.empty()) {
+            return;
+        }
+
+        std::string needle = needleRaw;
+        std::ranges::transform(needle, needle.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        for (size_t i = 0; i < pieces_.size(); ++i) {
+            const auto& p = pieces_[i];
+            std::string hay = p.view.shortDescription;
+            std::ranges::transform(hay, hay.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+            if (hay.find(needle) != std::string::npos) {
+                filteredIndices_.push_back(i);
+            }
+        }
+        if (!filteredIndices_.empty()) {
+            selectedIndex_ = filteredIndices_.front();
+        } else {
+            selectedIndex_ = 0;
+        }
     }
 
     void PuzzlePiecesScene::drawPieceGrid_(const PieceView& piece) {

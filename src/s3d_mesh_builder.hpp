@@ -39,6 +39,7 @@ std::vector<uint16_t> ExpandPrimitives(const S3D::PrimitiveBlock& primitives,
 bool BuildMeshFromSource(const MeshSource& source,
                          const Vector3& center,
                          float yLift,
-                         Mesh& mesh);
+                         Mesh& mesh,
+                         bool preserveOriginalSpace = false);
 
 } // namespace viewer

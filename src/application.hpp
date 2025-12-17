@@ -15,6 +15,7 @@ public:
 
     [[nodiscard]] LoadProgress snapshot() const;
     [[nodiscard]] const std::unordered_map<DBPF::Tgi, std::vector<std::filesystem::path>, DBPF::TgiHash>& tgiIndex() const { return pluginScanner_.tgiIndex(); }
+    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<DBPF::Tgi>>& typeInstanceIndex() const { return pluginScanner_.typeInstanceIndex(); }
     [[nodiscard]] const std::vector<std::filesystem::path>& files() const { return pluginScanner_.files(); }
 
 private:
@@ -24,6 +25,7 @@ private:
 
     void handleLoadingComplete_(const LoadingComplete& evt);
     void handleViewPiece3D_(const ViewPiece3D& evt);
+    void dumpIndexToFile_() const;
 
 private:
     rlge::Runtime& runtime_;

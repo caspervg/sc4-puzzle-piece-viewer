@@ -32,6 +32,8 @@ public:
     [[nodiscard]] bool isRunning() const { return running_.load(); }
     [[nodiscard]] LoadProgress snapshot() const;
     [[nodiscard]] const std::unordered_map<DBPF::Tgi, std::vector<std::filesystem::path>, DBPF::TgiHash>& tgiIndex() const { return tgiToFiles_; }
+    // Faster lookup when group is unknown: key = (type << 32) | instance
+    [[nodiscard]] const std::unordered_map<uint64_t, std::vector<DBPF::Tgi>>& typeInstanceIndex() const { return typeInstanceToTgis_; }
     [[nodiscard]] const std::vector<std::filesystem::path>& files() const { return files_; }
 
 private:
@@ -55,7 +57,7 @@ private:
     std::vector<std::string> errors_;
     std::vector<std::filesystem::path> files_;
     std::unordered_map<DBPF::Tgi, std::vector<std::filesystem::path>, DBPF::TgiHash> tgiToFiles_;
+    std::unordered_map<uint64_t, std::vector<DBPF::Tgi>> typeInstanceToTgis_;
 };
 
 } // namespace viewer
-

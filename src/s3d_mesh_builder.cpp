@@ -113,7 +113,8 @@ std::vector<uint16_t> ExpandPrimitives(const S3D::PrimitiveBlock& primitives,
 bool BuildMeshFromSource(const MeshSource& source,
                          const Vector3& center,
                          float yLift,
-                         Mesh& mesh) {
+                         Mesh& mesh,
+                         bool preserveOriginalSpace) {
     if (!source.vertexBuffer || !source.indexBuffer || !source.primitiveBlock) {
         return false;
     }
@@ -141,14 +142,20 @@ bool BuildMeshFromSource(const MeshSource& source,
     }
 
     // Keep whole model above the XZ grid (y >= 0): shift up by -(bbMin.y - center.y)
-    const float yOffset = yLift;
+    const float yOffset = preserveOriginalSpace ? 0.0f : yLift;
 
     for (int i = 0; i < mesh.vertexCount; ++i) {
         const auto& vert = source.vertexBuffer->vertices[i];
-        // Center geometry around origin in X/Z and keep base at y=0
-        mesh.vertices[i * 3 + 0] = vert.position.x - center.x;
-        mesh.vertices[i * 3 + 1] = vert.position.y - center.y + yOffset;
-        mesh.vertices[i * 3 + 2] = vert.position.z - center.z;
+        if (preserveOriginalSpace) {
+            mesh.vertices[i * 3 + 0] = vert.position.x;
+            mesh.vertices[i * 3 + 1] = vert.position.y;
+            mesh.vertices[i * 3 + 2] = vert.position.z;
+        } else {
+            // Center geometry around origin in X/Z and keep base at y=0
+            mesh.vertices[i * 3 + 0] = vert.position.x - center.x;
+            mesh.vertices[i * 3 + 1] = vert.position.y - center.y + yOffset;
+            mesh.vertices[i * 3 + 2] = vert.position.z - center.z;
+        }
         // Keep UVs as-is; S3D sprites already bake mirroring
         mesh.texcoords[i * 2 + 0] = vert.uv.x;
         mesh.texcoords[i * 2 + 1] = vert.uv.y;

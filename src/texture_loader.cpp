@@ -1,6 +1,7 @@
 #include "texture_loader.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <print>
 #include <utility>
@@ -12,7 +13,8 @@ std::optional<Texture2D> LoadTextureForMaterial(const DBPF::Reader& reader,
                                                 DBPF::Tgi tgi,
                                                 uint32_t textureId,
                                                 bool nightMode,
-                                                bool nightOverlay) {
+                                                bool nightOverlay,
+                                                std::function<std::optional<FSH::Record>(uint32_t inst, uint32_t group)> extraLookup) {
     const auto tryLoad = [&](uint32_t inst, uint32_t group) -> std::optional<FSH::Record> {
         DBPF::TgiMask mask;
         mask.type = 0x7AB50E44; // FSH
@@ -20,6 +22,9 @@ std::optional<Texture2D> LoadTextureForMaterial(const DBPF::Reader& reader,
         mask.instance = inst;
         auto fsh = reader.LoadFSH(mask);
         if (!fsh.has_value() || fsh->entries.empty() || fsh->entries[0].bitmaps.empty()) {
+            if (extraLookup) {
+                return extraLookup(inst, group);
+            }
             return std::nullopt;
         }
         return std::make_optional(std::move(*fsh));

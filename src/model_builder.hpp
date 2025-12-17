@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <functional>
 #include <vector>
 
 #if defined(_WIN32)
@@ -36,7 +37,8 @@ std::optional<LoadedModel> BuildModelFromRecord(const S3D::Record& record,
                                                 bool previewMode,
                                                 bool nightMode,
                                                 bool nightOverlay,
-                                                float rotationDegrees);
+                                                float rotationDegrees,
+                                                std::function<std::optional<FSH::Record>(uint32_t inst, uint32_t group)> extraTextureLookup = {});
 
 void ReleaseLoadedModel(std::optional<LoadedModel>& handle);
 

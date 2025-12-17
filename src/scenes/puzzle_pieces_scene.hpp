@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -28,11 +29,15 @@ private:
     void loadPuzzlePieces_();
     void drawPieceGrid_(const PieceView& piece);
     void drawPiecePreview3d_(const PieceView& piece);
+    void rebuildFiltered_();
 
 private:
     PuzzlePieceApplication* app_{nullptr};
     rlge::Camera2DController camera_;
     std::vector<PuzzlePieceEntry> pieces_;
+    std::vector<size_t> filteredIndices_;
+    static constexpr size_t kSearchBufSize = 128;
+    std::array<char, kSearchBufSize> searchBuf_{};
     std::vector<std::filesystem::path> rul0Files_;
     std::vector<std::string> errors_;
     size_t selectedIndex_{0};

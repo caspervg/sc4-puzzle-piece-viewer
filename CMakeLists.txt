@@ -83,6 +83,9 @@ add_executable(SC4PuzzlePieceViewer
         src/scenes/puzzle_piece_preview_scene.cpp
         src/rul0_utils.cpp
         src/render_target.cpp
+        src/s3d_mesh_builder.cpp
+        src/texture_loader.cpp
+        src/model_builder.cpp
 )
 
 target_link_libraries(SC4PuzzlePieceViewer PRIVATE raylib imgui rlimgui DBPFKitLib rlge)
