@@ -1,16 +1,15 @@
 #pragma once
 
 #include "scene.hpp"
-#include "../application.hpp"
+#include "../../app/application.hpp"
 
 namespace viewer {
     class LoadingScene : public rlge::Scene {
     public:
-        explicit LoadingScene(rlge::Runtime& r, PuzzlePieceApplication* app);
+        LoadingScene(rlge::Runtime& r, PuzzlePieceApplication* app);
 
         void enter() override;
         void draw() override;
-        void update(float dt) override;
 
     private:
         PuzzlePieceApplication* app_{nullptr};

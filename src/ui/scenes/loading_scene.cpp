@@ -5,7 +5,7 @@
 #include <imgui.h>
 #include <rlImGui.h>
 
-#include "../events.hpp"
+#include "../../app/events.hpp"
 
 namespace {
     constexpr ImGuiWindowFlags kFullscreenFlags =
@@ -28,7 +28,10 @@ namespace viewer {
     }
 
     void LoadingScene::draw() {
-        auto progress = app_->snapshot();
+        if (!app_) {
+            return;
+        }
+        const ScanProgress progress = app_->indexService().snapshot();
 
         rlImGuiBegin();
 
@@ -64,16 +67,5 @@ namespace viewer {
         ImGui::PopStyleVar();
 
         rlImGuiEnd();
-    }
-
-    void LoadingScene::update(const float dt) {
-        const auto progress = app_->snapshot();
-        if (progress.done) {
-            gameEvents().enqueue(LoadingComplete{
-                progress.entriesIndexed,
-                progress.errorCount,
-                progress.totalFiles
-            });
-        }
     }
 } // namespace viewer

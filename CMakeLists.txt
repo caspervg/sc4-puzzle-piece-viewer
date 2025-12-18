@@ -35,6 +35,7 @@ add_library(imgui STATIC
         ${imgui_SOURCE_DIR}/imgui_draw.cpp
         ${imgui_SOURCE_DIR}/imgui_tables.cpp
         ${imgui_SOURCE_DIR}/imgui_widgets.cpp)
+add_library(imgui::imgui ALIAS imgui)
 target_include_directories(imgui INTERFACE ${imgui_SOURCE_DIR})
 
 set (RLIMGUI_TAG 4d8a61842903978bc42adf3347cd34f4e6524efc)
@@ -74,21 +75,36 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(rlge)
 
+set(tomlplusplus_TAG v3.4.0)
+FetchContent_Declare(
+        tomlplusplus
+        GIT_REPOSITORY https://github.com/marzer/tomlplusplus
+        GIT_TAG ${tomlplusplus_TAG}
+        GIT_SHALLOW 1
+)
+FetchContent_MakeAvailable(tomlplusplus)
+
 add_executable(SC4PuzzlePieceViewer
         src/main.cpp
-        src/plugin_folder_scanner.cpp
-        src/application.cpp
-        src/scenes/loading_scene.cpp
-        src/scenes/puzzle_pieces_scene.cpp
-        src/scenes/puzzle_piece_preview_scene.cpp
-        src/rul0_utils.cpp
-        src/render_target.cpp
-        src/s3d_mesh_builder.cpp
-        src/texture_loader.cpp
-        src/model_builder.cpp
+        src/app/application.cpp
+        src/app/events.hpp
+        src/services/plugin_locator.cpp
+        src/services/dbpf_index_service.cpp
+        src/services/dbpf_reader_cache.cpp
+        src/services/model_factory.cpp
+        src/domain/piece.hpp
+        src/domain/piece_colors.cpp
+        src/domain/piece_model_resolver.cpp
+        src/domain/rul0_repository.cpp
+        src/ui/scenes/loading_scene.cpp
+        src/ui/scenes/puzzle_pieces_scene.cpp
+        src/ui/scenes/puzzle_piece_preview_scene.cpp
+        src/util/config_loader.cpp
+        src/util/mesh_builder.cpp
+        src/util/texture_loader.cpp
 )
 
-target_link_libraries(SC4PuzzlePieceViewer PRIVATE raylib imgui rlimgui DBPFKitLib rlge)
+target_link_libraries(SC4PuzzlePieceViewer PRIVATE raylib imgui rlimgui DBPFKitLib rlge tomlplusplus::tomlplusplus)
 
 if (WIN32)
     target_compile_definitions(SC4PuzzlePieceViewer PRIVATE
