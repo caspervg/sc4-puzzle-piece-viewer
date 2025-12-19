@@ -26,7 +26,7 @@ namespace viewer {
                                                  bool nightMode,
                                                  bool nightOverlay,
                                                  float rotationDegrees,
-                                                 std::function<std::optional<FSH::Record>
-                                                     (uint32_t inst, uint32_t group)> extraTextureLookup = {}) const;
+                                                 const std::function<std::optional<FSH::Record>
+                                                     (uint32_t inst, uint32_t group)>& extraTextureLookup = {}) const;
     };
 } // namespace viewer

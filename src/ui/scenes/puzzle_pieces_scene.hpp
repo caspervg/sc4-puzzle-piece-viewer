@@ -19,6 +19,13 @@ namespace viewer {
         void draw() override;
 
     private:
+        void drawStats_(size_t filesScanned) const;
+        void drawErrors_() const;
+        void drawListPanel_();
+        void drawDetailPanel_();
+        void drawCellLayout_(const PieceView& piece);
+        void drawTransformInfo_(const PieceView& piece) const;
+        const PuzzlePieceEntry* selectedPiece_() const;
         void rebuildFiltered_();
 
     private:

@@ -55,7 +55,13 @@ namespace viewer {
                 view.shortDescription = std::format("0x{:08X}", id);
             }
             view.fullDetail = piece.ToString();
-            view.cellLayout = piece.cellLayout;
+            view.cellLayout = piece.NormalizedCellLayout();
+            view.consLayout = piece.NormalizedConsLayout();
+            view.copyFrom = piece.copyFrom;
+            view.requestedTransform = piece.requestedTransform;
+            view.appliedTransform = piece.appliedTransform;
+            view.layoutRows = view.cellLayout.size();
+            view.layoutCols = view.layoutRows > 0 ? view.cellLayout.front().size() : 0;
             view.autoTileBase = piece.autoTileBase;
 
             view.checkTypes.reserve(piece.checkTypes.size());
@@ -73,6 +79,26 @@ namespace viewer {
                     });
                 }
                 view.checkTypes.push_back(std::move(checkView));
+            }
+
+            if (view.layoutRows > 0 && view.layoutCols > 0) {
+                view.layoutSamples.reserve(view.layoutRows * view.layoutCols);
+                for (size_t row = 0; row < view.layoutRows; ++row) {
+                    for (size_t col = 0; col < view.layoutCols; ++col) {
+                        const auto sample = piece.SampleLayout(row, col);
+                        int checkTypeIndex = -1;
+                        if (sample.checkType && !piece.checkTypes.empty()) {
+                            checkTypeIndex = static_cast<int>(sample.checkType - piece.checkTypes.data());
+                        }
+                        view.layoutSamples.push_back(LayoutSampleView{
+                            .cell = sample.cell,
+                            .cons = sample.cons,
+                            .hasCell = sample.hasCell,
+                            .hasCons = sample.hasCons,
+                            .checkTypeIndex = checkTypeIndex
+                        });
+                    }
+                }
             }
             views.push_back(PuzzlePieceEntry{
                 .sourceFile = source,

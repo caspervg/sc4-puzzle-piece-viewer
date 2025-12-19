@@ -31,7 +31,7 @@ namespace viewer {
         const bool nightMode,
         const bool nightOverlay,
         const float rotationDegrees,
-        std::function<std::optional<FSH::Record>(uint32_t inst, uint32_t group)> extraTextureLookup) const {
+        const std::function<std::optional<FSH::Record>(uint32_t inst, uint32_t group)>& extraTextureLookup) const {
         if (record.animation.animatedMeshes.empty() && record.vertexBuffers.empty()) {
             return nullptr;
         }
@@ -64,7 +64,7 @@ namespace viewer {
         loadedTextures.reserve(meshSources.size());
 
         auto builtCount = 0;
-        const auto cleanup = [&]() {
+        const auto cleanup = [&] {
             model.meshCount = builtCount;
             model.materialCount = builtCount;
             if (builtCount > 0) {
@@ -82,11 +82,11 @@ namespace viewer {
             }
         };
 
-        for (size_t i = 0; i < meshSources.size(); ++i) {
+        for (const auto& meshSource : meshSources) {
             Mesh mesh{};
             const float yLift = center.y - record.bbMin.y;
-            const bool preserveSpace = previewMode;
-            if (!MeshBuilder::buildMeshFromSource(meshSources[i], center, yLift, mesh, preserveSpace)) {
+            const auto preserveSpace = previewMode;
+            if (!MeshBuilder::buildMeshFromSource(meshSource, center, yLift, mesh, preserveSpace)) {
                 cleanup();
                 return nullptr;
             }
@@ -95,7 +95,7 @@ namespace viewer {
             model.meshMaterial[builtCount] = builtCount;
 
             Material material = LoadMaterialDefault();
-            const auto* matInfo = meshSources[i].material;
+            const auto* matInfo = meshSource.material;
 
             if (matInfo) {
                 for (const auto& texInfo : matInfo->textures) {

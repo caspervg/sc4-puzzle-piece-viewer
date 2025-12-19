@@ -51,8 +51,8 @@ if (NOT TARGET rlimgui)
     target_link_libraries(rlimgui PUBLIC imgui raylib)
 endif()
 
-set(DBPFKit_VERSION v0.0.2)
-set(DBPFKit_TAG 069300cc39e96ac1fced4754d8cf9dc5e12dd580)
+set(DBPFKit_VERSION v0.0.3)
+set(DBPFKit_TAG fdf457e1aeb7c04e9083313544c0c77740fbc2bd)
 FetchContent_Declare(
         DBPFKit
         GIT_REPOSITORY https://github.com/caspervg/DBPFKit
@@ -61,12 +61,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(DBPFKit)
 
-set(rlge_VERSION v0.0.1)
+set(rlge_VERSION v0.0.2)
 set(RLGE_LOCAL_SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/../rlge)
 set(RLGE_FETCH_RAYLIB OFF CACHE BOOL "" FORCE)
 set(RLGE_FETCH_IMGUI OFF CACHE BOOL "" FORCE)
 set(RLGE_FETCH_RLIMGUI OFF CACHE BOOL "" FORCE)
-set(RLGE_TAG f4d9ff7c7c9a0c6ba4f5f9e6712cc97dd592d2c5)
+set(RLGE_TAG b6b619dc1c0f074914c705f8ee9e184ddb29215e)
 FetchContent_Declare(
         rlge
         GIT_REPOSITORY https://github.com/caspervg/rlge
