@@ -42,6 +42,9 @@ namespace viewer {
         std::vector<CheckTypeView> checkTypes;
         std::vector<LayoutSampleView> layoutSamples;
         uint32_t autoTileBase = 0xFFFFFFFF;
+        bool originFound = false;
+        size_t originRow = 0;
+        size_t originCol = 0;
     };
 
     struct PuzzlePieceEntry {

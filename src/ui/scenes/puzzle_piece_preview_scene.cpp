@@ -65,6 +65,29 @@ namespace viewer {
         Color color_;
     };
 
+    class OriginMarkerEntity : public rlge::Entity {
+    public:
+        OriginMarkerEntity(rlge::Scene& s, Vector3 pos, float tileSize)
+            : rlge::Entity(s)
+              , pos_(pos)
+              , tileSize_(tileSize) {}
+
+        void draw() override {
+            scene().rq().submit3D(scene().layers().world(),
+                                  [pos = pos_, tile = tileSize_](const Camera3D&, const Rectangle&) {
+                                      const Vector3 boxSize{tile * 0.35f, tile * 0.12f, tile * 0.35f};
+                                      DrawCubeWiresV(pos, boxSize, RED);
+                                      Vector3 top = pos;
+                                      top.y += boxSize.y * 0.6f;
+                                      DrawLine3D(pos, top, RED);
+                                  });
+        }
+
+    private:
+        Vector3 pos_;
+        float tileSize_;
+    };
+
     class ModelEntity : public rlge::Entity {
     public:
         ModelEntity(rlge::Scene& s, std::shared_ptr<LoadedModelHandle> model, const Vector3 pos, const Color overlay,
@@ -175,6 +198,10 @@ namespace viewer {
         const Vector3 origin = gridOrigin_();
         const int gridSpan = static_cast<int>(std::max<size_t>(layoutSizeInfo_.rows, layoutSizeInfo_.cols)) + 2;
         spawn<GridEntity>(gridSpan, kTileSize);
+        if (piece_.originFound) {
+            const Vector3 originCell = cellCenter_(piece_.originRow, piece_.originCol, kTileSize * 0.06f);
+            spawn<OriginMarkerEntity>(originCell, kTileSize);
+        }
 
         const PieceModelResolver resolver(app_->tgiIndex(), app_->typeInstanceIndex(), app_->readers());
 
@@ -195,7 +222,20 @@ namespace viewer {
                 };
                 const Vector3 size{kTileSize * 0.9f, height, kTileSize * 0.9f};
 
-                auto modelToUse = resolveModel_(resolver, row, col, symbol);
+                bool shouldResolveModel = true;
+                size_t modelRow = row;
+                size_t modelCol = col;
+                if (piece_.originFound) {
+                    if (row < piece_.originRow || col < piece_.originCol) {
+                        shouldResolveModel = false;
+                    }
+                    else {
+                        modelRow = row - piece_.originRow;
+                        modelCol = col - piece_.originCol;
+                    }
+                }
+
+                auto modelToUse = shouldResolveModel ? resolveModel_(resolver, modelRow, modelCol, symbol) : nullptr;
                 if (modelToUse) {
                     spawn<ModelEntity>(modelToUse, Vector3{pos.x, pos.y, pos.z}, fillColor, kTileSize);
                 }
@@ -213,6 +253,16 @@ namespace viewer {
             -(cols - 1.0f) * 0.5f * kTileSize,
             0.0f,
             (rows - 1.0f) * 0.5f * kTileSize
+        };
+    }
+
+    Vector3 PuzzlePiecePreviewScene::cellCenter_(const size_t row, const size_t col, const float yOffset) const {
+        const Vector3 origin = gridOrigin_();
+        const auto xFlippedCol = static_cast<float>((layoutSizeInfo_.cols - 1) - col);
+        return Vector3{
+            origin.x + xFlippedCol * kTileSize,
+            yOffset,
+            origin.z - static_cast<float>(row) * kTileSize
         };
     }
 

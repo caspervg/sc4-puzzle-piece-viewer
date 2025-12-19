@@ -32,6 +32,7 @@ namespace viewer {
         void setupView_();
         void buildLayoutEntities_();
         [[nodiscard]] Vector3 gridOrigin_() const;
+        [[nodiscard]] Vector3 cellCenter_(size_t row, size_t col, float yOffset = 0.0f) const;
         [[nodiscard]] float tileHeight_(char symbol) const;
         [[nodiscard]] Color tileColor_(char symbol, size_t indexHint) const;
         void initializeOrbit_();

@@ -171,6 +171,14 @@ namespace viewer {
 
             drawTransformInfo_(selected->view);
             ImGui::Separator();
+            ImGui::TextUnformatted("Origin (required checktypes):");
+            if (selected->view.originFound) {
+                ImGui::Text(" - Row: %zu, Col: %zu", selected->view.originRow, selected->view.originCol);
+            }
+            else {
+                ImGui::TextUnformatted(" - Not found");
+            }
+            ImGui::Separator();
             drawCellLayout_(selected->view);
             ImGui::Separator();
             ImGui::TextWrapped("%s", selected->view.fullDetail.c_str());

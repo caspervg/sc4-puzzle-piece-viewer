@@ -64,6 +64,12 @@ namespace viewer {
             view.layoutCols = view.layoutRows > 0 ? view.cellLayout.front().size() : 0;
             view.autoTileBase = piece.autoTileBase;
 
+            const auto isMandatoryCheckType = [](const CheckTypeView& check) {
+                return std::ranges::any_of(check.networks, [](const CheckTypeNetworkView& net) {
+                    return !net.optional && !net.check;
+                });
+            };
+
             view.checkTypes.reserve(piece.checkTypes.size());
             for (const auto& check : piece.checkTypes) {
                 CheckTypeView checkView;
@@ -83,6 +89,8 @@ namespace viewer {
 
             if (view.layoutRows > 0 && view.layoutCols > 0) {
                 view.layoutSamples.reserve(view.layoutRows * view.layoutCols);
+                size_t minRow = view.layoutRows;
+                size_t minCol = view.layoutCols;
                 for (size_t row = 0; row < view.layoutRows; ++row) {
                     for (size_t col = 0; col < view.layoutCols; ++col) {
                         const auto sample = piece.SampleLayout(row, col);
@@ -97,7 +105,21 @@ namespace viewer {
                             .hasCons = sample.hasCons,
                             .checkTypeIndex = checkTypeIndex
                         });
+
+                        if (checkTypeIndex >= 0 &&
+                            static_cast<size_t>(checkTypeIndex) < view.checkTypes.size()) {
+                            const auto& checkView = view.checkTypes[static_cast<size_t>(checkTypeIndex)];
+                            if (isMandatoryCheckType(checkView)) {
+                                view.originFound = true;
+                                minRow = std::min(minRow, row);
+                                minCol = std::min(minCol, col);
+                            }
+                        }
                     }
+                }
+                if (view.originFound) {
+                    view.originRow = minRow;
+                    view.originCol = minCol;
                 }
             }
             views.push_back(PuzzlePieceEntry{
